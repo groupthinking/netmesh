@@ -159,5 +159,10 @@
   },
   "optionalDependencies": {
     "@rolldown/binding-linux-x64-gnu": "^1.0.0-beta.9-commit.d91dfb5"
+  },
+  "overrides": {
+    "vite": {
+      "esbuild": "^0.28.2"
+    }
   }
 }
