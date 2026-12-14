@@ -1,5 +1,5 @@
 import { WebSocket } from 'partysocket';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
     RateLimitExceededError,
 	type BlueprintType,
@@ -143,7 +143,7 @@ export function useChat({
 		setMessages(prev => [...prev, createUserMessage(message)]);
 	}, []);
 
-	const loadBootstrapFiles = (files: FileType[]) => {
+	const loadBootstrapFiles = useCallback((files: FileType[]) => {
 		setBootstrapFiles((prev) => [
 			...prev,
 			...files.map((file) => ({
@@ -151,11 +151,11 @@ export function useChat({
 				language: getFileType(file.filePath),
 			})),
 		]);
-	};
+	}, []);
 
 	// Create the WebSocket message handler
-	const handleWebSocketMessage = useCallback(
-		createWebSocketMessageHandler({
+	const handleWebSocketMessage = useMemo(
+		() => createWebSocketMessageHandler({
 			// State setters
 			setFiles,
 			setPhaseTimeline,
@@ -213,6 +213,12 @@ export function useChat({
 		]
 	);
 
+	// Socket listeners remain attached while message state changes. Read the
+	// latest handlers through refs instead of reconnecting on every message.
+	const messageHandlerRef = useRef(handleWebSocketMessage);
+	const failureHandlerRef = useRef<((url: string, disableGenerate: boolean, reason: string) => void) | undefined>(undefined);
+	useEffect(() => { messageHandlerRef.current = handleWebSocketMessage; }, [handleWebSocketMessage]);
+
 	// WebSocket connection with retry logic
 	const connectWithRetry = useCallback(
 		(
@@ -243,7 +249,7 @@ export function useChat({
 					if (ws.readyState === WebSocket.CONNECTING) {
 						logger.warn('⏰ WebSocket connection timeout');
 						ws.close();
-						handleConnectionFailure(wsUrl, disableGenerate, 'Connection timeout');
+						failureHandlerRef.current?.(wsUrl, disableGenerate, 'Connection timeout');
 					}
 				}, 30000);
 
@@ -285,7 +291,7 @@ export function useChat({
 				ws.addEventListener('message', (event) => {
 					try {
 						const message: WebSocketMessage = JSON.parse(event.data);
-						handleWebSocketMessage(ws, message);
+						messageHandlerRef.current(ws, message);
 					} catch (parseError) {
 						logger.error('❌ Error parsing WebSocket message:', parseError, event.data);
 					}
@@ -297,7 +303,7 @@ export function useChat({
 					if (myAttemptId !== connectAttemptIdRef.current) return;
 					if (!shouldReconnectRef.current) return;
 					logger.error('❌ WebSocket error:', error);
-					handleConnectionFailure(wsUrl, disableGenerate, 'WebSocket error');
+					failureHandlerRef.current?.(wsUrl, disableGenerate, 'WebSocket error');
 				});
 
 				ws.addEventListener('close', (event) => {
@@ -310,7 +316,7 @@ export function useChat({
 					if (myAttemptId !== connectAttemptIdRef.current) return;
 					if (!shouldReconnectRef.current) return;
 					// Retry on any close while mounted (including 1000) to improve resilience
-					handleConnectionFailure(wsUrl, disableGenerate, `Connection closed (code: ${event.code})`);
+					failureHandlerRef.current?.(wsUrl, disableGenerate, `Connection closed (code: ${event.code})`);
 				});
 
 				return function disconnect() {
@@ -319,10 +325,10 @@ export function useChat({
 				};
 			} catch (error) {
 				logger.error('❌ Error establishing WebSocket connection:', error);
-				handleConnectionFailure(wsUrl, disableGenerate, 'Connection setup failed');
+				failureHandlerRef.current?.(wsUrl, disableGenerate, 'Connection setup failed');
 			}
 		},
-		[retryCount, maxRetries, retryTimeouts],
+		[sendMessage, urlChatId],
 	);
 
 	// Handle connection failures with exponential backoff retry
@@ -374,14 +380,16 @@ export function useChat({
 				'WebSocket Resilience'
 			);
 		},
-		[maxRetries, retryCount, retryTimeouts, onDebugMessage, sendMessage],
+		[connectWithRetry, onDebugMessage, sendMessage],
 	);
 
-    // No legacy wrapper; call connectWithRetry directly
+	useEffect(() => { failureHandlerRef.current = handleConnectionFailure; }, [handleConnectionFailure]);
+	const initializationStarted = useRef(false);
 
 	useEffect(() => {
 		async function init() {
-			if (!urlChatId || connectionStatus.current !== 'idle') return;
+			if (!urlChatId || initializationStarted.current || connectionStatus.current !== 'idle') return;
+			initializationStarted.current = true;
 
 			try {
 				if (urlChatId === 'new') {
@@ -518,7 +526,7 @@ export function useChat({
 			}
 		}
 		init();
-	}, []);
+	}, [urlChatId, userQuery, agentMode, connectWithRetry, sendMessage, updateStage, loadBootstrapFiles, onDebugMessage]);
 
     // Mount/unmount: enable/disable reconnection and clear pending retries
     useEffect(() => {

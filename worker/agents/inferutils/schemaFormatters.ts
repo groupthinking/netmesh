@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import { z } from 'zod/v3';
 // Markdown Parser: unified/remark
 import { unified } from 'unified';
 import remarkParse from 'remark-parse';

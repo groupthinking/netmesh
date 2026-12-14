@@ -5,17 +5,17 @@ import { CodeGenerationStreamingState } from './base';
 describe('SCOFFormat', () => {
     let scofParser: SCOFFormat;
     let mockCallbacks: {
-        onFileOpen: ReturnType<typeof vi.fn>;
-        onFileChunk: ReturnType<typeof vi.fn>;
-        onFileClose: ReturnType<typeof vi.fn>;
+        onFileOpen: ReturnType<typeof vi.fn<(filePath: string) => void>>;
+        onFileChunk: ReturnType<typeof vi.fn<(filePath: string, chunk: string) => void>>;
+        onFileClose: ReturnType<typeof vi.fn<(filePath: string) => void>>;
     };
 
     beforeEach(() => {
         scofParser = new SCOFFormat();
         mockCallbacks = {
-            onFileOpen: vi.fn(),
-            onFileChunk: vi.fn(),
-            onFileClose: vi.fn(),
+            onFileOpen: vi.fn<(filePath: string) => void>(),
+            onFileChunk: vi.fn<(filePath: string, chunk: string) => void>(),
+            onFileClose: vi.fn<(filePath: string) => void>(),
         };
     });
 

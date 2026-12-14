@@ -30,7 +30,7 @@ import {
     getPlatformAvailableModels,
     validateModelAccessForEnvironment
 } from './byokHelper';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 import { createLogger } from '../../../logger';
 
 // Validation schemas

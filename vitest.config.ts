@@ -1,19 +1,19 @@
-import { defineWorkersConfig } from '@cloudflare/vitest-pool-workers/config';
+import { cloudflareTest } from '@cloudflare/vitest-pool-workers';
+import { defineConfig } from 'vitest/config';
 
-export default defineWorkersConfig({
-  test: {
-    poolOptions: {
-      workers: {
-        wrangler: { configPath: './wrangler.test.jsonc' },
-        miniflare: {
-          compatibilityDate: '2024-12-12',
-          compatibilityFlags: ['nodejs_compat'],
-        },
+export default defineConfig({
+  plugins: [
+    cloudflareTest({
+      remoteBindings: false,
+      miniflare: {
+        compatibilityDate: '2024-12-12',
+        compatibilityFlags: ['nodejs_compat'],
       },
-    },
+    }),
+  ],
+  test: {
     globals: true,
-    setupFiles: ['./test/setup.ts'],
     include: ['**/*.{test,spec}.{js,ts,jsx,tsx}'],
-    exclude: ['**/node_modules/**', '**/dist/**', '**/.git/**', '**/test/**', '**/worker/api/routes/**'],
+    exclude: ['**/*.ui.test.tsx', '**/node_modules/**', '**/dist/**', '**/.git/**', '**/test/**', '**/worker/api/routes/**'],
   },
 });

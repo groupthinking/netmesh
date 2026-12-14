@@ -36,7 +36,7 @@ import {
 } from './sandboxTypes';
 import { BaseSandboxService } from "./BaseSandboxService";
 import { env } from 'cloudflare:workers'
-import z from 'zod';
+import z from 'zod/v3';
 
 export async function runnerFetch(url: string, method: 'GET' | 'POST' | 'DELETE', headers: Headers, body: string | undefined) {
     // Use direct fetch for runner service communication

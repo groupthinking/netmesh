@@ -1,4 +1,4 @@
-import { useState, useRef, useEffect, useMemo, Component } from 'react';
+import { useState, useRef, useEffect, useMemo, useCallback, Component } from 'react';
 import { Bug, X, Download, Mail, Maximize2, Minimize2, Clock, BookmarkPlus, Bookmark, Activity, BarChart3, Bell, BellOff } from 'lucide-react';
 import { captureDebugScreenshot } from '../../../utils/screenshot';
 
@@ -280,7 +280,7 @@ function DebugPanelCore({ messages, onClear, chatSessionId }: DebugPanelProps) {
     }
   };
   
-  const processTimelineData = (messages: DebugMessage[]) => {
+  const processTimelineData = useCallback((messages: DebugMessage[]) => {
     try {
       if (!messages || messages.length === 0) return { events: [], lanes: [] };
       
@@ -309,7 +309,7 @@ function DebugPanelCore({ messages, onClear, chatSessionId }: DebugPanelProps) {
       console.error('Error processing timeline data:', error);
       return { events: [], lanes: [] };
     }
-  };
+  }, [bookmarkedMessages]);
   
   // Advanced performance analytics - only compute when panel is open
   const analyticsData = useMemo(() => {
@@ -358,7 +358,7 @@ function DebugPanelCore({ messages, onClear, chatSessionId }: DebugPanelProps) {
       console.error('Error calculating analytics data:', error);
       return null;
     }
-  }, [messages, isOpen, bookmarkedMessages]);
+  }, [messages, isOpen]);
   
   // Timeline data processing - optimized for performance
   const timelineData = useMemo(() => {
@@ -370,7 +370,7 @@ function DebugPanelCore({ messages, onClear, chatSessionId }: DebugPanelProps) {
       console.error('Error processing timeline data:', error);
       return null;
     }
-  }, [messages, isOpen, viewMode, bookmarkedMessages]);
+  }, [messages, isOpen, viewMode, processTimelineData]);
   
   // Smart notifications for critical events
   useEffect(() => {

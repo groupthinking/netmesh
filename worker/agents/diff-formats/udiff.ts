@@ -158,6 +158,8 @@ function breakIntoSubHunks(hunk: string[], maxContextLines: number = 3): string[
 function tryDirectApplication(content: string, hunk: string[]): string | null {
 	const { before, after } = hunkToBeforeAfter(hunk);
 
+	if (before.length === 0 && after.length === 0) return content;
+
 	if (before.length === 0) {
 		// Pure addition, append to end
 		return content + '\n' + after.join('\n');
@@ -753,8 +755,22 @@ export function applyDiff(
 			return ''; // Empty content, empty diff
 		}
 		
-		// Handle @@ ... @@ format (ignore line numbers)
-		const cleanedDiff = diffContent.replace(/@@ .* @@/g, '@@ ... @@');
+		// A cut-off replacement must not turn into a destructive deletion. Keep
+		// accepting inaccurate LLM line numbers, but reject a final deletion run
+		// when both sides of its numbered hunk are still incomplete.
+		const lastHeader = [...diffContent.matchAll(/^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@[^\n]*$/gm)].at(-1);
+		if (lastHeader) {
+			const body = diffContent.slice(lastHeader.index! + lastHeader[0].length).trimEnd().split('\n');
+			const { before, after } = hunkToBeforeAfter(body);
+			if (body.at(-1)?.startsWith('-') &&
+				before.length < Number(lastHeader[2] ?? 1) &&
+				after.length < Number(lastHeader[4] ?? 1)) {
+				return originalContent;
+			}
+		}
+
+		// Normalize only actual hunk headers, never @@ text inside file content.
+		const cleanedDiff = diffContent.replace(/^@@[^\n]*@@/gm, '@@ ... @@');
 		
 		// Enhanced hunk parsing with validation
 		const hunksRaw = cleanedDiff.match(/(?:^|\n)@@[^\n]*(?:\n(?!@@)[^\n]*)*(?=\n@@|$)/g) || 

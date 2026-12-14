@@ -136,7 +136,9 @@ interface EditAppArgs {
     modificationRequest: string;
 }
 
-interface EditAppResult {}
+interface EditAppResult {
+    content: string;
+}
 
 export function buildEditAppTool(stateMutator: (modificationRequest: string) => void): ToolDefinition<EditAppArgs, EditAppResult> {
     return {

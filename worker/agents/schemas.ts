@@ -1,4 +1,4 @@
-import z from 'zod';
+import z from 'zod/v3';
 
 // Schema for AI template selection output
 export const TemplateSelectionSchema = z.object({

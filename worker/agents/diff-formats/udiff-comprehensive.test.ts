@@ -240,10 +240,8 @@ describe('Unified Diff - Comprehensive LLM Resilience Tests', () => {
 +@@ real content @@
  line3`;
       
-      // This is a known limitation: @@ in content can confuse the parser
-      // The parser returns the original content when it can't apply the diff
       const result = applyDiff(original, diff);
-      expect(result).toBe(original); // Falls back to original
+      expect(result).toBe('line1\n@@ real content @@\nline3');
     });
 
     it('should handle backslash escapes', () => {
