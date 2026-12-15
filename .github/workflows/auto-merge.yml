@@ -1,22 +1,63 @@
 name: "🔄 Auto-Merge Dependabot"
 
-on:
-  pull_request_target:
-    types: [opened, synchronize, reopened]
+# The PR build calls this once after its tests pass. Never check out or run
+# pull request code in the job that has review and merge credentials.
+on: workflow_call
 
-permissions:
-  contents: write
-  pull-requests: write
+permissions: {}
 
 jobs:
   auto-merge:
+    if: >-
+      github.event_name == 'pull_request' &&
+      github.repository == 'groupthinking/netmesh' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.base.ref == github.event.repository.default_branch &&
+      !github.event.pull_request.draft &&
+      github.event.pull_request.user.login == github.actor &&
+      (github.actor == 'dependabot[bot]' || github.actor == 'github-actions[bot]')
     runs-on: ubuntu-latest
-    if: github.actor == 'dependabot[bot]'
+    permissions:
+      actions: read
+      contents: write
+      pull-requests: write
     steps:
-      - name: Approve & Merge
-        run: |
-          gh pr review "$PR_URL" --approve --body "🤖 Auto-approved dependabot update"
-          gh pr merge "$PR_URL" --auto --squash
+      - name: Review the tested commit and auto-merge Dependabot only
+        shell: bash
         env:
-          PR_URL: ${{ github.event.pull_request.html_url }}
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          BASE_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          set -euo pipefail
+          repo="repos/$GITHUB_REPOSITORY"
+          pr="$repo/pulls/$PR_NUMBER"
+
+          # --auto may merge immediately on an unprotected branch. Require the
+          # separate dependency review for this PR and commit to finish first.
+          if [[ "$GITHUB_ACTOR" == 'dependabot[bot]' ]]; then
+            runs="$repo/actions/workflows/dependency-review.yml/runs"
+            result=$(gh api "$runs?event=pull_request&head_sha=$PR_HEAD" |
+              jq -r --argjson number "$PR_NUMBER" '
+                [.workflow_runs[] | select(any(.pull_requests[]; .number == $number))]
+                | max_by(.run_number) | .conclusion // "pending"')
+            if [[ "$result" != success ]]; then
+              echo "::error::Dependency review has not passed for this commit. Retry after it succeeds."
+              exit 1
+            fi
+          fi
+
+          gh api "$pr" | jq -e '
+            .state == "open" and .draft == false and
+            .head.repo.full_name == env.GITHUB_REPOSITORY and
+            .user.login == env.GITHUB_ACTOR and
+            .base.ref == env.BASE_BRANCH and .base.sha == env.PR_BASE and
+            .head.sha == env.PR_HEAD' > /dev/null
+          gh api --method POST "$pr/reviews" --silent \
+            -f event=APPROVE -f commit_id="$PR_HEAD" -f body="Auto-approved tested bot update"
+          if [[ "$GITHUB_ACTOR" == 'dependabot[bot]' ]]; then
+            gh pr merge "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" \
+              --auto --squash --match-head-commit "$PR_HEAD"
+          fi
