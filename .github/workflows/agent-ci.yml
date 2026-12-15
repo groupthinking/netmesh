@@ -98,6 +98,12 @@ jobs:
             npm run build
           fi
 
+      - name: Check npm dependencies and toolchain
+        if: steps.detect.outputs.pkg_manager == 'npm'
+        run: |
+          npm ls --all
+          node --test .github/scripts/tests/toolchain.test.mjs
+
       - name: Test (Node)
         if: contains(fromJSON('["nextjs","react","vue","node"]'), steps.detect.outputs.framework) && steps.detect.outputs.has_tests == 'true'
         run: |
