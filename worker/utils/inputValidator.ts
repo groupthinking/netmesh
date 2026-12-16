@@ -3,7 +3,7 @@
  * Uses Zod for schema validation and sanitization
  */
 
-import { z } from 'zod';
+import { z } from 'zod/v3';
 import { SecurityError, SecurityErrorType } from 'shared/types/errors';
 import { createLogger } from '../logger';
 import { validatePassword, validateEmail, validateUsername } from './validationUtils';

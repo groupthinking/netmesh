@@ -6,9 +6,8 @@
 import { BaseService } from './BaseService';
 import { UserModelConfig, NewUserModelConfig, userModelConfigs } from '../schema';
 import { eq, and } from 'drizzle-orm';
-import { AgentActionKey, ModelConfig, AIModels } from '../../agents/inferutils/config.types';
+import { AgentActionKey, ModelConfig, AIModels, type ReasoningEffort } from '../../agents/inferutils/config.types';
 import { AGENT_CONFIG } from '../../agents/inferutils/config';
-import type { ReasoningEffort } from 'openai/resources.mjs';
 import { generateId } from '../../utils/idGenerator';
 import type { UserModelConfigWithMetadata } from '../types';
 
@@ -17,8 +16,8 @@ export class ModelConfigService extends BaseService {
      * Safely cast database string to ReasoningEffort type
      */
     private castToReasoningEffort(value: string | null): ReasoningEffort | undefined {
-        if (!value) return undefined;
-        return value as ReasoningEffort;
+        return value === 'minimal' || value === 'low' || value === 'medium' || value === 'high'
+            ? value : undefined;
     }
 
     /**

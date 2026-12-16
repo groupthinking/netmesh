@@ -5,7 +5,7 @@ import { createSystemMessage, createUserMessage } from '../inferutils/common';
 import { executeInference } from '../inferutils/infer';
 import { generalSystemPromptBuilder, issuesPromptFormatter, PROMPT_UTILS } from '../prompts';
 import { TemplateRegistry } from '../inferutils/schemaFormatters';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 import { AgentOperation, OperationOptions } from '../operations/common';
 
 export interface CodeReviewInputs {

@@ -1,6 +1,6 @@
 import { OpenAI } from 'openai';
 import { Stream } from 'openai/streaming';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 import {
     type SchemaFormat,
     type FormatterOptions,
@@ -10,12 +10,11 @@ import {
 import { zodResponseFormat } from 'openai/helpers/zod.mjs';
 import {
     ChatCompletionMessageFunctionToolCall,
-    type ReasoningEffort,
     type ChatCompletionChunk,
 } from 'openai/resources.mjs';
 import { Message, MessageContent, MessageRole } from './common';
 import { ToolCallResult, ToolDefinition } from '../tools/types';
-import { AIModels, InferenceMetadata } from './config.types';
+import { AIModels, InferenceMetadata, type ReasoningEffort } from './config.types';
 // import { SecretsService } from '../../database';
 import { RateLimitService } from '../../services/rate-limit/rateLimits';
 import { AuthUser } from '../../types/auth-types';

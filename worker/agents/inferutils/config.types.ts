@@ -3,7 +3,11 @@
  * Extracted from config.ts to avoid importing logic code into frontend
  */
 
-import { ReasoningEffort } from "openai/resources.mjs";
+import type { ReasoningEffort as OpenAIReasoningEffort } from "openai/resources.mjs";
+
+// Keep the levels supported by the application's database and provider budgets
+// stable when the SDK adds new provider-specific levels.
+export type ReasoningEffort = Extract<OpenAIReasoningEffort, 'minimal' | 'low' | 'medium' | 'high' | null>;
 // import { LLMCallsRateLimitConfig } from "../../services/rate-limit/config";
 
 export enum AIModels {

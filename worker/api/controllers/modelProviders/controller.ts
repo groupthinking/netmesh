@@ -8,7 +8,7 @@ import { RouteContext } from '../../types/route-context';
 import { ApiResponse, ControllerResponse } from '../types';
 import { SecretsService } from '../../../database/services/SecretsService';
 import { ModelProvidersService } from '../../../database/services/ModelProvidersService';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 import {
     ModelProvidersListData,
     ModelProviderData,

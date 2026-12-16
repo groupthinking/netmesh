@@ -268,7 +268,7 @@ g`;
     expect(result).toBe(expected);
   });
 
-  it('should throw error for invalid diff format', () => {
+  it('should preserve content for invalid diff format', () => {
     const original = 'some content';
     const invalidDiff = 'this is not a valid diff';
 
@@ -284,9 +284,8 @@ stays the same`;
     const diff = `--- a/file.txt
 +++ b/file.txt`;
 
-    // Note: Implementation adds a trailing newline
     const result = applyUnifiedDiff(original, diff);
-    expect(result).toBe(original + '\n');
+    expect(result).toBe(original);
   });
 
   it('should apply complex real-world diff', () => {

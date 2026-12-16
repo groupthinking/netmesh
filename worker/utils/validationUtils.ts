@@ -3,7 +3,7 @@
  */
 
 import type { PasswordValidationResult } from '../types/auth-types';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 /**
  * Email validation configuration

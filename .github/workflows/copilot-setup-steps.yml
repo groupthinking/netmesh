@@ -5,6 +5,12 @@ on:
   pull_request:
     paths:
       - .github/workflows/copilot-setup-steps.yml
+      - .github/scripts/agent-inventory.sh
+      - .github/scripts/tests/agent-inventory.test.mjs
+      - .github/copilot-instructions.md
+      - package.json
+      - package-lock.json
+      - vitest.config.ts
 
 jobs:
   # The job name must be exactly `copilot-setup-steps` for the cloud agent to use it.
@@ -27,22 +33,12 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Test agent inventory
+        run: node --test .github/scripts/tests/agent-inventory.test.mjs
+
       # Lists other active agents/automations so this agent skips work they already own.
       - name: Inventory active agents and automations
+        shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          {
-            echo "# Agent inventory (check before starting work)"
-            echo
-            echo "## Open PRs by bots"
-            gh pr list --state open --limit 50 --json number,title,author \
-              --jq '.[] | select(.author.is_bot or (.author.login|test("copilot";"i"))) | "- #\(.number) \(.author.login): \(.title)"'
-            echo
-            echo "## Issues labelled agent:claimed"
-            gh issue list --label agent:claimed --state open --json number,title \
-              --jq '.[] | "- #\(.number) \(.title)"'
-            echo
-            echo "## Workflows that ran recently"
-            gh run list --limit 30 --json workflowName --jq '[.[].workflowName] | unique[] | "- \(.)"'
-          } | tee "$GITHUB_WORKSPACE/.agent-inventory.md" >> "$GITHUB_STEP_SUMMARY"
+        run: bash .github/scripts/agent-inventory.sh

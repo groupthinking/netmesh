@@ -1,10 +1,9 @@
 import { infer, InferError, InferResponseString, InferResponseObject } from './core';
 import { createAssistantMessage, createUserMessage, Message } from './common';
-import z from 'zod';
+import z from 'zod/v3';
 // import { CodeEnhancementOutput, CodeEnhancementOutputType } from '../codegen/phasewiseGenerator';
 import { SchemaFormat } from './schemaFormatters';
-import { ReasoningEffort } from 'openai/resources.mjs';
-import { AgentActionKey, AIModels, InferenceContext, ModelConfig } from './config.types';
+import { AgentActionKey, AIModels, InferenceContext, ModelConfig, type ReasoningEffort } from './config.types';
 import { AGENT_CONFIG } from './config';
 import { createLogger } from '../../logger';
 import { RateLimitExceededError, SecurityError } from 'shared/types/errors';

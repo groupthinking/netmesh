@@ -3,7 +3,7 @@
  * Zod schemas for validating auth-related requests
  */
 
-import { z } from 'zod';
+import { z } from 'zod/v3';
 import { commonSchemas } from '../../../utils/inputValidator';
 
 /**

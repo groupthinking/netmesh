@@ -37,7 +37,9 @@ export function adaptController<T extends BaseController>(
             controller,
             c.req.raw,
             c.env,
-            c.executionCtx,
+            // Hono exposes a portable type; this adapter receives the actual
+            // Workers context passed through worker/index.ts.
+            c.executionCtx as ExecutionContext,
             routeContext
         );
     };

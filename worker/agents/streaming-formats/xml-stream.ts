@@ -29,6 +29,8 @@ export interface XmlParsingState extends ParsingState {
     
     // Callbacks for streaming element content
     streamingElements: Set<string>;
+    caseSensitive: boolean;
+    maxBufferSize: number;
     
     // Error handling
     hasParsingErrors: boolean;
@@ -153,7 +155,7 @@ IMPORTANT:
      */
     finalizeXmlParsing(state: XmlParsingState): Map<string, XmlElement[]> {
         // Try final parsing attempt on remaining buffer
-        if (state.contentBuffer.length > 0) {
+        if (state.contentBuffer.length > 0 || state.elementStack.length > 0) {
             this.attemptFallbackExtraction(state);
         }
         
@@ -164,7 +166,7 @@ IMPORTANT:
      * Get specific element by tag name (returns first match)
      */
     getElement(state: XmlParsingState, tagName: string): XmlElement | null {
-        const elements = state.extractedElements.get(tagName.toLowerCase());
+        const elements = state.extractedElements.get(state.caseSensitive ? tagName : tagName.toLowerCase());
         return elements && elements.length > 0 ? elements[0] : null;
     }
     
@@ -172,7 +174,7 @@ IMPORTANT:
      * Get all elements by tag name
      */
     getElements(state: XmlParsingState, tagName: string): XmlElement[] {
-        return state.extractedElements.get(tagName.toLowerCase()) || [];
+        return state.extractedElements.get(state.caseSensitive ? tagName : tagName.toLowerCase()) || [];
     }
     
     private isValidXmlState(state: any): state is XmlParsingState {
@@ -213,6 +215,8 @@ IMPORTANT:
             potentialTagBuffer: '',
             targetElements: new Set((config.targetElements || []).map(t => config.caseSensitive ? t : t.toLowerCase())),
             streamingElements: new Set((config.streamingElements || []).map(t => config.caseSensitive ? t : t.toLowerCase())),
+            caseSensitive: config.caseSensitive ?? false,
+            maxBufferSize: config.maxBufferSize ?? 10000,
             hasParsingErrors: false,
             errorMessages: [],
             rawXmlBuffer: ''
@@ -247,9 +251,9 @@ IMPORTANT:
         }
         
         // Prevent buffer from growing too large
-        if (state.contentBuffer.length > (state as any).maxBufferSize || 10000) {
+        if (state.contentBuffer.length > state.maxBufferSize) {
             // Keep last portion in case we have partial tags
-            const keepSize = Math.min(2000, state.contentBuffer.length);
+            const keepSize = Math.min(2000, state.maxBufferSize, state.contentBuffer.length);
             state.contentBuffer = state.contentBuffer.substring(state.contentBuffer.length - keepSize);
         }
     }
@@ -360,15 +364,16 @@ IMPORTANT:
         state: XmlParsingState,
         callbacks: XmlStreamingCallbacks
     ): boolean {
-        const normalizedTagName = tagName.toLowerCase();
+        const normalizedTagName = state.caseSensitive ? tagName : tagName.toLowerCase();
         
         if (!state.currentElement) {
             this.handleParsingError(state, `Unexpected closing tag: ${tagName}`, callbacks);
             return false;
         }
         
-        // Verify tag matching (case insensitive)
-        if (state.currentElement.tagName.toLowerCase() !== normalizedTagName) {
+        // Use the same case policy for opening, closing, and stored tag names.
+        const currentTagName = state.caseSensitive ? state.currentElement.tagName : state.currentElement.tagName.toLowerCase();
+        if (currentTagName !== normalizedTagName) {
             this.handleParsingError(state, `Mismatched closing tag: expected ${state.currentElement.tagName}, got ${tagName}`, callbacks);
             return false;
         }
@@ -441,7 +446,7 @@ IMPORTANT:
         state.currentElement.content += content;
         
         // Stream content if configured
-        const normalizedTagName = state.currentElement.tagName.toLowerCase();
+        const normalizedTagName = state.caseSensitive ? state.currentElement.tagName : state.currentElement.tagName.toLowerCase();
         if (state.streamingElements.has(normalizedTagName) && callbacks.onElementContent) {
             callbacks.onElementContent(state.currentElement.tagName, content, false);
         }
@@ -449,7 +454,7 @@ IMPORTANT:
     
     private handlePartialContent(state: XmlParsingState, callbacks: XmlStreamingCallbacks): void {
         // If we have a current element and significant content, it might be partial content
-        if (state.currentElement && state.contentBuffer.length > 50) {
+        if (state.currentElement && state.contentBuffer.length > 0) {
             // Check if buffer might end with partial tag
             const hasPartialTag = state.contentBuffer.includes('<');
             
@@ -470,7 +475,7 @@ IMPORTANT:
     }
     
     private storeElement(state: XmlParsingState, element: XmlElement): void {
-        const normalizedTagName = element.tagName.toLowerCase();
+        const normalizedTagName = state.caseSensitive ? element.tagName : element.tagName.toLowerCase();
         
         // Store if it's a target element or if no targets specified
         if (state.targetElements.size === 0 || state.targetElements.has(normalizedTagName)) {
@@ -502,7 +507,7 @@ IMPORTANT:
             // Try to extract elements using lenient regex
             for (const targetElement of state.targetElements) {
                 if (!state.extractedElements.has(targetElement)) {
-                    const regex = new RegExp(`<${targetElement}[^>]*>(.*?)(?:<\\/${targetElement}>|$)`, 'is');
+                    const regex = new RegExp(`<${targetElement}[^>]*>(.*?)(?:<\\/${targetElement}>|$)`, state.caseSensitive ? 's' : 'is');
                     const match = state.rawXmlBuffer.match(regex);
                     
                     if (match) {

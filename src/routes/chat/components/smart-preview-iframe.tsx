@@ -1,4 +1,4 @@
-import { useEffect, useState, useRef, forwardRef } from 'react';
+import { useCallback, useEffect, useState, useRef, forwardRef } from 'react';
 import { RotateCcw, RefreshCw } from 'lucide-react';
 import { WebSocket } from 'partysocket';
 
@@ -32,6 +32,111 @@ interface RetryState {
 	lastReactErrorBody: string | null;
 }
 
+/**
+ * Test if the URL is accessible and has meaningful content
+ * Uses multiple verification methods to ensure content is actually ready
+ */
+const testContentReadiness = async (url: string): Promise<boolean> => {
+	try {
+		// Step 1: Fast connectivity test
+		await fetch(url, {
+			method: 'HEAD',
+			mode: 'no-cors',
+			cache: 'no-cache',
+			signal: AbortSignal.timeout(8000) // 8 second timeout
+		});
+
+		// Step 2: Content verification via iframe load test
+		const contentReadiness = await testIframeContentLoad(url);
+
+		return contentReadiness;
+	} catch (error) {
+		console.log('Content readiness test failed:', error);
+		return false;
+	}
+};
+
+/**
+ * Test content loading by creating a temporary iframe and monitoring its load state
+ * This ensures the page actually renders with content, not just responds to requests
+ */
+const testIframeContentLoad = (url: string): Promise<boolean> => {
+	return new Promise((resolve) => {
+		const testFrame = document.createElement('iframe');
+		testFrame.style.display = 'none';
+		testFrame.style.position = 'absolute';
+		testFrame.style.left = '-9999px';
+
+		let hasResolved = false;
+		const timeout = setTimeout(() => {
+			if (!hasResolved) {
+				hasResolved = true;
+				document.body.removeChild(testFrame);
+				resolve(false);
+			}
+		}, 10000); // 10 second timeout for content load
+
+		testFrame.onload = () => {
+			if (hasResolved) return;
+
+			// Fast verification: check if iframe has meaningful content
+			setTimeout(() => {
+				try {
+					// Try to access iframe document to verify it's not empty/error page
+					const iframeDoc = testFrame.contentDocument || testFrame.contentWindow?.document;
+					const bodyText = iframeDoc?.body?.textContent?.toLowerCase() || '';
+					const titleText = iframeDoc?.title?.toLowerCase() || '';
+
+					// Check for container proxy errors (any IP address pattern)
+					const hasContainerError =
+						bodyText.includes('error proxying request to container') ||
+						bodyText.includes('the container is not listening') ||
+						bodyText.includes('tcp address') ||
+						titleText.includes('error') ||
+						bodyText.includes('cannot get') ||
+						bodyText.includes('404') ||
+						bodyText.includes('internal server error') ||
+						bodyText.includes('502 bad gateway') ||
+						bodyText.includes('503 service unavailable');
+
+					const hasValidContent = !!(iframeDoc &&
+						iframeDoc.body &&
+						iframeDoc.body.children.length > 0 &&
+						!hasContainerError);
+
+					if (!hasResolved) {
+						hasResolved = true;
+						clearTimeout(timeout);
+						document.body.removeChild(testFrame);
+						resolve(hasValidContent);
+					}
+				} catch {
+					// Cross-origin restrictions - assume content is ready if iframe loaded
+					if (!hasResolved) {
+						hasResolved = true;
+						clearTimeout(timeout);
+						document.body.removeChild(testFrame);
+						resolve(true);
+					}
+				}
+			}, 1500); // Wait 1.5 seconds after load to ensure content is rendered
+		};
+
+		testFrame.onerror = () => {
+			if (!hasResolved) {
+				hasResolved = true;
+				clearTimeout(timeout);
+				document.body.removeChild(testFrame);
+				resolve(false);
+			}
+		};
+
+		document.body.appendChild(testFrame);
+		testFrame.src = url;
+	});
+};
+
+
 export const SmartPreviewIframe = forwardRef<HTMLIFrameElement, SmartPreviewIframeProps>(
 	({ src, className = '', title = 'Preview',  shouldRefreshPreview = false, webSocket = null, manualRefreshTrigger, devMode = false }, ref) => {
 		const [retryState, setRetryState] = useState<RetryState>({
@@ -49,87 +154,24 @@ export const SmartPreviewIframe = forwardRef<HTMLIFrameElement, SmartPreviewIfra
 		const timeoutRef = useRef<NodeJS.Timeout | null>(null);
 		const maxRetries = 16; // Will try for ~8 minutes total
 		
-		// Reset retry state when src changes
+		const latest = useRef({ webSocket, reactError: retryState.reactError });
+		const loadGeneration = useRef<object | null>({});
+		const autoRefreshHandled = useRef(false);
+		const previousManualRefresh = useRef(manualRefreshTrigger);
 		useEffect(() => {
-			setRetryState({
-				attempt: 0,
-				isRetrying: false,
-				lastError: null,
-				hasSucceeded: false,
-				reactError: null,
-				showErrorHandling: false,
-				consecutiveReactErrors: 0,
-				lastReactErrorBody: null
-			});
-			setCurrentSrc('');
-			
-			if (timeoutRef.current) {
-				clearTimeout(timeoutRef.current);
-			}
-			
-			// Start loading immediately
-			loadWithRetry(src, 0);
-		}, [src]);
+			latest.current = { webSocket, reactError: retryState.reactError };
+		}, [webSocket, retryState.reactError]);
 
-		// Handle automatic preview refresh after deployment completion
-		useEffect(() => {
-			if (shouldRefreshPreview && retryState.hasSucceeded && currentSrc) {
-				console.log('🔄 Auto-refreshing preview after deployment completion');
-				
-				// Force reload by temporarily clearing and resetting the src
-				// This ensures the iframe actually reloads instead of using cache
-				setCurrentSrc('');
-				setRetryState(prev => ({
-					...prev,
-					hasSucceeded: false,
-					lastError: 'Refreshing preview after deployment completion...'
-				}));
-				
-				// Reload immediately (no delay needed since deployment is already complete)
-				setTimeout(() => {
-					loadWithRetry(src, 0);
-				}, 1000);
-			}
-		}, [shouldRefreshPreview, retryState.hasSucceeded, currentSrc, src]);
-		
-		// Handle manual refresh trigger
-		useEffect(() => {
-			if (manualRefreshTrigger && manualRefreshTrigger > 0) {
-				console.log('🔄 Manual refresh triggered');
-				
-				// Force reload by clearing and resetting the src
-				setCurrentSrc('');
-				setRetryState({
-					attempt: 0,
-					isRetrying: false,
-					lastError: null,
-					hasSucceeded: false,
-					reactError: null,
-					showErrorHandling: false,
-					consecutiveReactErrors: 0,
-					lastReactErrorBody: null
-				});
-				
-				// Clear any existing timeouts
-				if (timeoutRef.current) {
-					clearTimeout(timeoutRef.current);
-				}
-				
-				// Reload after a brief moment
-				setTimeout(() => {
-					loadWithRetry(src, 0);
-				}, 100);
-			}
-		}, [manualRefreshTrigger]);
-		
-		const loadWithRetry = (url: string, attempt: number) => {
+		const loadWithRetry = useCallback(function load(url: string, attempt: number, generation = loadGeneration.current) {
+			if (generation !== loadGeneration.current) return;
+			const { webSocket, reactError } = latest.current;
 			if (attempt >= maxRetries) {
 				// Send runtime error to backend via WebSocket
 				if (webSocket && webSocket.readyState === WebSocket.OPEN) {
 					try {
 						webSocket.send(JSON.stringify({
 							type: 'runtime_error_found',
-							errorMessage: retryState.reactError || 'Application failed to load after multiple attempts. Possible React router error or deployment issue.',
+							errorMessage: reactError || 'Application failed to load after multiple attempts. Possible React router error or deployment issue.',
 							url: url,
 							attemptsCount: attempt
 						}));
@@ -157,6 +199,7 @@ export const SmartPreviewIframe = forwardRef<HTMLIFrameElement, SmartPreviewIfra
 			// Test if URL has content ready with comprehensive verification
 			testContentReadiness(url)
 				.then((isAccessible: boolean) => {
+					if (generation !== loadGeneration.current) return;
 					if (isAccessible) {
 						// URL is accessible, load it in iframe
 						setCurrentSrc(url);
@@ -176,11 +219,12 @@ export const SmartPreviewIframe = forwardRef<HTMLIFrameElement, SmartPreviewIfra
 						}));
 						
 						timeoutRef.current = setTimeout(() => {
-							loadWithRetry(url, attempt + 1);
+							load(url, attempt + 1, generation);
 						}, delay);
 					}
 				})
 				.catch(() => {
+					if (generation !== loadGeneration.current) return;
 					// Error testing URL, retry anyway
 					const delay = Math.min(1000 * Math.pow(2, attempt), 30000);
 					
@@ -190,116 +234,97 @@ export const SmartPreviewIframe = forwardRef<HTMLIFrameElement, SmartPreviewIfra
 					}));
 					
 					timeoutRef.current = setTimeout(() => {
-						loadWithRetry(url, attempt + 1);
+						load(url, attempt + 1, generation);
 					}, delay);
 				});
-		};
-		
-		/**
-		 * Test if the URL is accessible and has meaningful content
-		 * Uses multiple verification methods to ensure content is actually ready
-		 */
-		const testContentReadiness = async (url: string): Promise<boolean> => {
-			try {
-				// Step 1: Fast connectivity test
-				await fetch(url, {
-					method: 'HEAD',
-					mode: 'no-cors',
-					cache: 'no-cache',
-					signal: AbortSignal.timeout(8000) // 8 second timeout
+		}, []);
+
+		// Reset retry state when src changes
+		useEffect(() => {
+			loadGeneration.current = {};
+			setRetryState({
+				attempt: 0,
+				isRetrying: false,
+				lastError: null,
+				hasSucceeded: false,
+				reactError: null,
+				showErrorHandling: false,
+				consecutiveReactErrors: 0,
+				lastReactErrorBody: null
+			});
+			setCurrentSrc('');
+
+			if (timeoutRef.current) {
+				clearTimeout(timeoutRef.current);
+			}
+
+			// Start loading immediately
+			loadWithRetry(src, 0);
+			return () => {
+				loadGeneration.current = {};
+				if (timeoutRef.current) clearTimeout(timeoutRef.current);
+			};
+		}, [src, loadWithRetry]);
+
+		// Handle automatic preview refresh after deployment completion
+		useEffect(() => {
+			if (!shouldRefreshPreview) autoRefreshHandled.current = false;
+			if (shouldRefreshPreview && !autoRefreshHandled.current && retryState.hasSucceeded && currentSrc) {
+				autoRefreshHandled.current = true;
+				loadGeneration.current = {};
+				console.log('🔄 Auto-refreshing preview after deployment completion');
+				
+				// Force reload by temporarily clearing and resetting the src
+				// This ensures the iframe actually reloads instead of using cache
+				setCurrentSrc('');
+				setRetryState(prev => ({
+					...prev,
+					hasSucceeded: false,
+					lastError: 'Refreshing preview after deployment completion...'
+				}));
+
+				// Reload immediately (no delay needed since deployment is already complete)
+				timeoutRef.current = setTimeout(() => {
+					loadWithRetry(src, 0);
+				}, 1000);
+			}
+		}, [shouldRefreshPreview, retryState.hasSucceeded, currentSrc, src, loadWithRetry]);
+
+		// Handle manual refresh trigger
+		useEffect(() => {
+			if (manualRefreshTrigger === previousManualRefresh.current) return;
+			previousManualRefresh.current = manualRefreshTrigger;
+			if (manualRefreshTrigger && manualRefreshTrigger > 0) {
+				loadGeneration.current = {};
+				console.log('🔄 Manual refresh triggered');
+
+				// Force reload by clearing and resetting the src
+				setCurrentSrc('');
+				setRetryState({
+					attempt: 0,
+					isRetrying: false,
+					lastError: null,
+					hasSucceeded: false,
+					reactError: null,
+					showErrorHandling: false,
+					consecutiveReactErrors: 0,
+					lastReactErrorBody: null
 				});
 
-				// Step 2: Content verification via iframe load test
-				const contentReadiness = await testIframeContentLoad(url);
-				
-				return contentReadiness;
-			} catch (error) {
-				console.log('Content readiness test failed:', error);
-				return false;
+				// Clear any existing timeouts
+				if (timeoutRef.current) {
+					clearTimeout(timeoutRef.current);
+				}
+
+				// Reload after a brief moment
+				timeoutRef.current = setTimeout(() => {
+					loadWithRetry(src, 0);
+				}, 100);
 			}
-		};
-
-		/**
-		 * Test content loading by creating a temporary iframe and monitoring its load state
-		 * This ensures the page actually renders with content, not just responds to requests
-		 */
-		const testIframeContentLoad = (url: string): Promise<boolean> => {
-			return new Promise((resolve) => {
-				const testFrame = document.createElement('iframe');
-				testFrame.style.display = 'none';
-				testFrame.style.position = 'absolute';
-				testFrame.style.left = '-9999px';
-				
-				let hasResolved = false;
-				const timeout = setTimeout(() => {
-					if (!hasResolved) {
-						hasResolved = true;
-						document.body.removeChild(testFrame);
-						resolve(false);
-					}
-				}, 10000); // 10 second timeout for content load
-
-				testFrame.onload = () => {
-					if (hasResolved) return;
-					
-					// Fast verification: check if iframe has meaningful content
-					setTimeout(() => {
-						try {
-							// Try to access iframe document to verify it's not empty/error page
-							const iframeDoc = testFrame.contentDocument || testFrame.contentWindow?.document;
-							const bodyText = iframeDoc?.body?.textContent?.toLowerCase() || '';
-							const titleText = iframeDoc?.title?.toLowerCase() || '';
-							
-							// Check for container proxy errors (any IP address pattern)
-							const hasContainerError = 
-								bodyText.includes('error proxying request to container') ||
-								bodyText.includes('the container is not listening') ||
-								bodyText.includes('tcp address') ||
-								titleText.includes('error') ||
-								bodyText.includes('cannot get') ||
-								bodyText.includes('404') ||
-								bodyText.includes('internal server error') ||
-								bodyText.includes('502 bad gateway') ||
-								bodyText.includes('503 service unavailable');
-
-							const hasValidContent = !!(iframeDoc && 
-								iframeDoc.body && 
-								iframeDoc.body.children.length > 0 &&
-								!hasContainerError);
-						
-							if (!hasResolved) {
-								hasResolved = true;
-								clearTimeout(timeout);
-								document.body.removeChild(testFrame);
-								resolve(hasValidContent);
-							}
-						} catch {
-							// Cross-origin restrictions - assume content is ready if iframe loaded
-							if (!hasResolved) {
-								hasResolved = true;
-								clearTimeout(timeout);
-								document.body.removeChild(testFrame);
-								resolve(true);
-							}
-						}
-					}, 1500); // Wait 1.5 seconds after load to ensure content is rendered
-				};
-
-				testFrame.onerror = () => {
-					if (!hasResolved) {
-						hasResolved = true;
-						clearTimeout(timeout);
-						document.body.removeChild(testFrame);
-						resolve(false);
-					}
-				};
-
-				document.body.appendChild(testFrame);
-				testFrame.src = url;
-			});
-		};
+		}, [manualRefreshTrigger, src, loadWithRetry]);
 		
 		const handleManualRetry = () => {
+			loadGeneration.current = {};
 			if (timeoutRef.current) {
 				clearTimeout(timeoutRef.current);
 			}
